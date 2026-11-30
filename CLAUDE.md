@@ -70,7 +70,7 @@ isaac-python scripts/data_gen/closed_loop_place.py --exp mug [--gt]             
 ## Layout and data flow
 
 Everything is keyed by `{exp_name}/{pick_or_place}`:
-- Config: `config/{exp}/{task}/config.json`, loaded with OmegaConf. It has a `seg` section and a `mani` section. Configs exist for `mug/pick` (real data), `mug/place`, `mug_sim/pick` and `plane/place` (Isaac Sim data); `data/plane/pick` has data but no config yet.
+- Config: `config/{exp}/{task}/config.json`, loaded with OmegaConf. It has a `seg` section and a `mani` section. Configs exist for `mug/pick` and `plane/pick` (real data), and `mug/place`, `mug_sim/pick` and `plane/place` (Isaac Sim data). `plane/pick` is `mug/pick` with `mani.distance_threshold` 0.2 and still uses the colour-based `downsample_table` (see Data notes).
 - Data: `data/{exp}/{task}/*.npz`. Training reads `demo.npz` (`xyz`/`rgb` `[traj, T, N, 3]`, `seg_center` `[traj, T, 3]`, `axes` `[traj, T, 9]` = the 3 rotation-matrix column vectors flattened). `SE3Demo` keeps only the first 20 frames of each trajectory and flattens trajectories × frames into samples. The other files (`newpose`, `instance`, `distracting`, `all`, `training`) are evaluation settings used by `infer.py -setting`.
 - Outputs: `experiments/{exp}/{task}/` (checkpoints) and `pcd/seg/`, `pcd/mani/` (debug `.pcd` heatmaps and `ori_feature_*.pt` written when `draw_pcd` / `save_ori_feature` is on). Both directories are gitignored.
 

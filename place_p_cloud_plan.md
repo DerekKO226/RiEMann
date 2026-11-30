@@ -505,3 +505,127 @@ isaac-python scripts/data_gen/closed_loop_place.py --exp mug              # -> e
   - 嘗試次數：T 21、NP 45、NI 22、DO 24、ALL 27，各取 20 個。
 - **Config**：`config/plane/place/config.json`，同 mug place，`distance_threshold` 0.2。
 - **尚未做**：plane 的閉環評估腳本。`closed_loop_place.py` 目前只支援 mug。
+
+## 17. Place 評估結果（2026-11-30，每場景 10 次）
+
+### 17.1 執行方式
+
+- **權重**：
+  - `experiments/mug/place/{segnet,maninet}.pth`（2026-11-27～28 訓練）
+  - `experiments/plane/place/{segnet,maninet}.pth`（2026-11-28～29 訓練）
+  - 兩組 config 都是 `distance_threshold` 0.2、`feature_point_radius` 0.02。
+- **推論有隨機性**：`utils/data_utils.downsample_table` 用 `torch.randperm` 隨機保留約 450 個桌面點，補滿 2500 點。同一場景重跑時，大多數結果差距 < 1 mm，但少數場景會跳到完全不同的位置或方向。因此改成每個場景跑 10 次。
+- **評估指令**：
+
+  ```bash
+  pixi run python scripts/testing/eval_place.py -exp_name {mug,plane} -pick_or_place place -repeats 10   # 第 k 次用 torch.manual_seed(k)
+  pixi run python scripts/testing/plot_place_eval.py --out report/place_eval                                 # 圖表與 CSV
+  ```
+
+  - 共 5 種 setting × 20 個場景 × 10 次。
+  - 預測存在 `experiments/{exp}/place/eval_predictions_repeats.npz`，形狀為 `poses [10, 100, 4, 4]`。
+  - `eval_predictions.npz` 是第 0 次的結果，供 `closed_loop_place.py` 使用。
+  - 舊的單次結果備份在 `eval_predictions_single_run_1130.npz`。
+  - log 位置：`logs/eval_{mug,plane}_place_x10.log`。
+- **誤差定義**：
+  - `pos`：`|p − seg_center|`。
+  - `rot`：測地角，GT 的旋轉矩陣是 `R_gt = axes.reshape(3,3).T`。
+  - `rot_sym`：`min(rot(R, R_gt), rot(R, R_gt·Rz(π)))`，也就是不計繞標籤 z 軸（朝上）180° 的差異。
+  - `ADD`：把物體模型點分別用 GT 與預測的放置姿態變換後，計算的平均點距離。
+  - 成功門檻：`pos < 2 cm 且 rot < 15°`。這是本次自訂的門檻，不是論文的定義。
+- **統計方式**：每次執行先算出該 setting 的統計量（成功率、平均、中位數），再對 10 次取平均 ± 標準差。
+- **閉環測試**（`closed_loop_place.py`）：**尚未執行**。
+
+### 17.2 Mug place：幾乎全部通過，偶發抓錯物體
+
+| setting | 成功率 | pos 平均 (cm) | pos 中位數 (cm) | rot 平均 (°) | rot 中位數 (°) | ADD (cm) |
+|---|---|---|---|---|---|---|
+| training | 100 ± 0 % | 0.10 ± 0.00 | 0.10 | 0.39 ± 0.02 | 0.39 | 0.10 |
+| newpose | 100 ± 0 % | 0.11 ± 0.01 | 0.10 | 0.36 ± 0.02 | 0.37 | 0.11 |
+| instance | 100 ± 0 % | 0.10 ± 0.01 | 0.09 | 0.42 ± 0.01 | 0.42 | 0.10 |
+| distracting | **99.0 ± 2.0 %** | 0.30 ± 0.47 | 0.08 | 1.9 ± 3.0 | 0.41 | 0.30 ± 0.43 |
+| all | **98.5 ± 2.3 %** | 0.45 ± 0.55 | 0.09 | 2.9 ± 3.7 | 0.48 | 0.46 ± 0.56 |
+
+- 1000 筆中失敗 5 筆，出現在兩個場景：
+  - distracting seed_12：2/10 次失敗。
+  - all seed_11：3/10 次失敗。
+- 這 5 筆的位置誤差都是 13–30 cm，代表 SegNet 的參考點跑到另一個物體（干擾物）上。
+- 單次評估時這兩個場景都碰巧成功，所以當時是 100%。
+- 成功的 995 筆中，最大誤差是 1.9 cm 和 2.6°。
+- 測試資料和訓練資料出自同一個模擬器，也沒有加雜訊（§15.1 C8）。這個結果只代表模型在 Sim 裡學會了任務，不能推論到真實機器人上的表現。
+
+### 17.3 Plane place：newpose / all 有固定的 180° 反向
+
+| setting | 成功率 | pos 平均 (cm) | pos 中位數 (cm) | rot 平均 (°) | rot 中位數 (°) | rot_sym 中位數 (°) | ADD (cm) |
+|---|---|---|---|---|---|---|---|
+| training | 100 ± 0 % | 0.05 ± 0.00 | 0.05 | 0.61 ± 0.02 | 0.59 | 0.59 | 0.11 |
+| newpose | **61.5 ± 3.9 %** | 0.90 ± 0.80 | 0.07 | 61.5 ± 3.1 | 3.3 ± 1.1 | 1.8 | 7.57 ± 0.86 |
+| instance | 100 ± 0 % | 0.05 ± 0.00 | 0.04 | 0.70 ± 0.03 | 0.57 | 0.57 | 0.12 |
+| distracting | **98.5 ± 2.3 %** | 0.08 ± 0.11 | 0.04 | 2.8 ± 3.0 | 0.78 | 0.78 | 0.42 ± 0.37 |
+| all | **49.0 ± 4.4 %** | 1.25 ± 0.52 | 0.04 | 81.8 ± 4.0 | 20.9 ± 24.8 | 2.4 | 9.67 ± 0.73 |
+
+各場景失敗次數，括號內是架子 yaw；完整資料見 `report/place_eval/per_scene.csv`：
+
+- **每次都失敗（10/10）**：
+  - newpose：03 (136.5°)、05 (−106.5°)、06 (168.8°)、11 (68.7°)、16 (97.5°)、18 (96.8°)、19 (93.4°)。
+  - all：03 (142.8°)、04 (154.4°)、05 (128.2°)、08 (−145.6°)、09 (88.5°)、12 (178.7°)、15 (−167.7°)、19 (92.8°)。
+  - 以上除了 newpose 16 之外都是位置正確、方向反 180°；newpose 16 每次另外偏移約 5 cm。
+- **偶發失敗**：
+  - newpose：00 (2/10)、01 (3/10)、08 (2/10)。
+  - all：01 (7/10)、02 (8/10)、11 (7/10)。
+  - distracting：17 (3/10)。
+  - 大多是位置偏移 2–25 cm；all 02 與 distracting 17 有部分是反向。
+
+分析：
+
+1. **主要失敗是繞垂直軸 yaw 180°。**
+   - 1000 筆中失敗 182 筆，其中 143 筆位置正確（< 2 cm），而這 143 筆中有 142 筆的 rot ≥ 135°。
+   - 換句話說，飛機會反著放上架子。§16 的敏感度測試顯示反向在物理上也能停住，但背板本來就是為了讓方向唯一，所以算失敗。
+   - 不計 180° 差異時，newpose 的 `rot_sym` 中位數是 1.8°，all 是 2.4°。
+2. **反向是固定的，不是隨機的。**
+   - 會反向的場景 10 次都反向；重跑完全救不回來，所以這是泛化能力的問題。
+   - 訓練時架子 yaw 在 ±90° 內：
+     - newpose 中 `|yaw| > 90°` 的 13 個場景有 6 個每次都失敗，`≤ 90°` 的 7 個只有 1 個（seed_11，68.7°）。
+     - all 中 `|yaw| > 90°` 的 11 個場景有 7 個每次都失敗，`≤ 90°` 的 9 個只有 1 個（seed_09，88.5°，在邊界）。
+   - training / instance 的 yaw 範圍和訓練相同，100 次中沒有任何失敗。
+3. **偶發失敗來自推論的隨機性。**
+   - 同一場景有時正確、有時偏移數公分到數十公分，而且有些出現在訓練範圍內的 yaw（all 01、11，distracting 17）。
+   - 原因應該是 `downsample_table` 每次保留的桌面點不同，造成 SegNet 參考點或 ManiNet 熱圖的峰值跳動。
+   - mug 的 5 筆失敗也是同一種現象。
+4. **成功率在執行之間差 ±2–4 個百分點**，所以單次執行的成功率不夠可靠：單次 60% / 50%，10 次是 61.5% / 49.0%。中位數非常穩定，不同執行間的差異 ≤ 0.01 cm。
+5. **推測的反向原因（尚未驗證）**：方向不夠明確，網路沒有穩定地使用背板。
+   - 架子除了 −y 側的背板外，前後對稱。
+   - 背板中心離 `T_place` 約 0.19 m，而 ManiNet 只裁切 `distance_threshold` 0.2 m 內的點，所以只有背板底部的一小條落在範圍內，每筆約 0–57 點。
+   - 有數筆點雲中完全沒有背板點，卻仍然預測正確，例如 newpose 00、07、08、09、12、14。這表示網路是用其他線索在猜方向，例如手上飛機的朝向，或體素化造成的非等變性。
+   - fig5 第 4 欄顯示：反向的場景（newpose 18）在預測位置附近的 ori 特徵本身就是反的，所以問題不在 pooling。
+
+### 17.4 報告圖表（`report/place_eval/`）
+
+| 檔案 | 內容 |
+|---|---|
+| `fig1_success_rate.png` | 各 setting 的成功率，10 次平均 ± 1 std |
+| `fig2_error_distribution.png` | 位置（log 刻度）與旋轉誤差，每點是一個場景的一次執行 |
+| `fig3_plane_flip_vs_yaw.png` | plane 各場景失敗次數對架子 yaw；✕ 為只有旋轉誤差，△ 為包含位置誤差 |
+| `fig4_qualitative_examples.png` | 3D 與俯視圖，GT（實線）對預測（虛線）的座標軸（第 0 次執行） |
+| `fig5_heatmap_overlay.png` | SegNet 顯著性、ManiNet 熱圖、ori 特徵與 GT 的重疊（`plot_place_heatmap.py`，seed 0） |
+| `fig6_object_overlay.png` | GT 與預測放置姿態下的物體模型重疊，並標出 ADD |
+| `summary.csv` / `per_scene.csv` / `per_run.csv` | 每個 setting / 每個場景 / 全部 2000 筆的數值 |
+
+### 17.5 待辦
+
+1. **驗證 §17.3 第 5 點**：
+   - 取 newpose 03、18、19，把整片點雲繞架子中心轉 180° 後重新預測，看預測會不會跟著轉，藉此檢查等變性。
+   - 同時把 `draw_pcd` 打開，看 ManiNet 的熱圖和裁切範圍。
+2. **反向的可能修正**（擇一，視驗證結果決定）：
+   - plane place 的 `distance_threshold` 改成 0.25–0.3，讓整片背板進入範圍，然後重新訓練。
+   - 把架子不對稱的特徵做在離 `T_place` 更近的地方，然後重新產生資料。
+   - 訓練資料的架子 yaw 改為完整 ±180°。
+3. **降低推論的隨機性**，針對偶發失敗：
+   - 可以在推論時多次降採樣並投票（例如取 SegNet 參考點的中位數）。
+   - 或改用確定性的降採樣（固定 seed 或 FPS）。
+   - 改完後用 `-repeats 10` 重測，確認偶發失敗消失。
+4. **在 Isaac 機上跑 mug 閉環**：`isaac-python scripts/data_gen/closed_loop_place.py --exp mug`，產出 `experiments/mug/place/closed_loop.json`。注意它讀的是第 0 次的預測。
+5. **plane 的閉環腳本**：尚未實作，見 §16。
+6. **`eval_place.py` 的輸出**：
+   - 已完成：`-repeats` / `-seed`；`rot_sym`、中位數、成功率與 CSV 由 `plot_place_eval.py` 產生。
+   - 尚未完成：把結果寫成 json（`evaluation.md` §3.1）。
