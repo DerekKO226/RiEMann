@@ -20,6 +20,8 @@ The training environment is managed by pixi (`pixi.toml` + `pixi.lock`, linux-64
   - `data.dgl.ai` is unreachable from this network (TLS EOF).
 - `mkl<2024.1` is pinned because torch < 2.3 breaks with newer MKL. `DGLBACKEND=pytorch` is set through `[activation.env]`.
 - The paper tested CUDA 11.7. cu118 is used here for native RTX 4090 (sm_89) support.
+- RTX 5090 (sm_120, the current training machine): torch 2.0.1+cu118 has no sm_120 kernels and runs through driver PTX JIT (numerics checked against CPU). TorchScript's fuser compiles with NVRTC 11.8, which rejects sm_120, so `[activation.env]` sets `PYTORCH_JIT=0` (scripted code runs eagerly).
+- GPU memory scales with the radius-graph edge count (~0.4–0.54 M edges at seg `radius_threshold` 0.1, needing > 32 GB). Every config sets `"grad_checkpoint": true` (seg and mani): `EquivariantNet` then recomputes each TFN convolution in backward (worst sample ~22 GiB, ~20% slower). It keeps the PARTIAL fuse level, so checkpoints are identical to non-checkpointed models; do not use `low_memory` instead (it switches to fuse level NONE, which changes the parameters). Inference does not need it.
 - Intentionally left out of pixi: `apex` (the PyPI package with that name is unrelated to NVIDIA apex), plus `wandb`, `pynvml`, `opencv-python` and `dglgo`. Only the unused vendored `networks/se3_transformer/runtime/` scripts import them.
 - `requirements.txt` and the README conda/pip steps are kept for non-pixi machines. For example, inference runs separately on a DGX Spark.
 - A CUDA GPU is required. Configs hard-code `"device"` (currently `"cuda:0"`; upstream used `"cuda:1"`), so check it on multi-GPU machines.
