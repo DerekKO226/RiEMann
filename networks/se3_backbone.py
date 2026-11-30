@@ -1,4 +1,5 @@
 import torch
+import torch.utils.checkpoint
 from typing import Optional, Literal
 from dgl.readout import mean_nodes
 from networks.se3_transformer.model.basis import get_basis, update_basis_with_fused
@@ -7,6 +8,12 @@ from networks.se3_transformer.model.layers.convolution import ConvSE3, ConvSE3Fu
 from networks.se3_transformer.model.layers.norm import NormSE3
 from networks.se3_transformer.model.fiber import Fiber
 from utils.utils import build_graph
+
+def _checkpoint_non_reentrant(module, *args):
+    if not torch.is_grad_enabled():
+        return module(*args)
+    return torch.utils.checkpoint.checkpoint(module, *args, use_reentrant=False)
+
 
 class ExtendedModule(torch.nn.Module):
     @property
@@ -50,6 +57,7 @@ class EquivariantNet(ExtendedModule):
                  voxel_size = 0.01,
                  radius_threshold = 0.02,
                  final_layer_norm = False,
+                 grad_checkpoint: bool = False,
                  **kwargs):
         
         super().__init__()
@@ -104,6 +112,13 @@ class EquivariantNet(ExtendedModule):
         if final_layer_norm:
             graph_modules.append(NormSE3(fiber_out))
         self.graph_modules = Sequential(*graph_modules)
+        if grad_checkpoint:
+            # Recompute every TFN convolution (per-edge radial weights) in backward. Same idea as
+            # `low_memory`, but keeps the PARTIAL fuse level (identical parameters/checkpoints) and
+            # uses non-reentrant checkpointing so layers whose inputs need no grad still train.
+            for m in self.graph_modules.modules():
+                if isinstance(m, ConvSE3):
+                    m.conv_checkpoint = _checkpoint_non_reentrant
 
     def forward(self, inputs, given_graph=None, given_basis=None, **kwargs):
         xyz = inputs["xyz"]
@@ -193,6 +208,7 @@ class SE3Backbone(ExtendedModule):
         voxel_size: float = 0.02,
         radius_threshold: float = 0.04,
         pooling: bool = False,
+        grad_checkpoint: bool = False,
     ):
         super().__init__()
         self.net = EquivariantNet(
@@ -207,6 +223,7 @@ class SE3Backbone(ExtendedModule):
             voxel_size=voxel_size,
             radius_threshold=radius_threshold,
             pooling=pooling,
+            grad_checkpoint=grad_checkpoint,
         )
 
     def forward(self, inputs):

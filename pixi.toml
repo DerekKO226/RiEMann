@@ -51,3 +51,6 @@ cmd = "python scripts/training/train_seg.py --exp_name {{ exp }} --pick_or_place
 
 [activation.env]
 DGLBACKEND = "pytorch"
+# RTX 5090 (sm_120): torch 2.0.1+cu118 has no sm_120 kernels and runs through driver PTX JIT,
+# but TorchScript's fuser compiles with NVRTC 11.8, which rejects sm_120. Run scripted code eagerly.
+PYTORCH_JIT = "0"

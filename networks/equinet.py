@@ -9,7 +9,7 @@ from utils.data_utils import get_heatmap
 
 
 class SE3SegNet(ExtendedModule):
-    def __init__(self, voxelize=True, voxel_size=0.03, radius_threshold=0.1):
+    def __init__(self, voxelize=True, voxel_size=0.03, radius_threshold=0.1, grad_checkpoint=False):
         super().__init__()
         self.backbone = SE3Backbone(
             fiber_out=Fiber({
@@ -23,6 +23,7 @@ class SE3SegNet(ExtendedModule):
             voxelize = voxelize,
             voxel_size= voxel_size,
             radius_threshold=radius_threshold,
+            grad_checkpoint=grad_checkpoint,
         )
 
     def forward(self, inputs, draw_pcd=False, random_drop=False, pcd_name=None, mask_part=False):
@@ -66,7 +67,7 @@ class SE3SegNet(ExtendedModule):
 
 
 class SE3ManiNet(ExtendedModule):
-    def __init__(self, voxelize=True, voxel_size=0.01, radius_threshold=0.12, feature_point_radius=0.02):
+    def __init__(self, voxelize=True, voxel_size=0.01, radius_threshold=0.12, feature_point_radius=0.02, grad_checkpoint=False):
         super().__init__()
         self.pos_net = SE3Backbone(
             fiber_out=Fiber({
@@ -80,6 +81,7 @@ class SE3ManiNet(ExtendedModule):
             voxelize = voxelize,
             voxel_size= voxel_size,
             radius_threshold=radius_threshold,
+            grad_checkpoint=grad_checkpoint,
         )
 
         self.ori_net = SE3Backbone(
@@ -94,6 +96,7 @@ class SE3ManiNet(ExtendedModule):
             voxelize = voxelize,
             voxel_size= voxel_size,
             radius_threshold=radius_threshold,
+            grad_checkpoint=grad_checkpoint,
         )
         self.feature_point_radius = feature_point_radius
 
