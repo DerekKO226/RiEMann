@@ -8,7 +8,19 @@ RiEMann (arXiv 2403.19460): SE(3)-equivariant robot manipulation that predicts a
 
 ## Environment
 
-The training environment is managed by pixi (`pixi.toml` + `pixi.lock`, linux-64 only). Run `pixi install` once, then `pixi run <task>`.
+The training environment is managed by pixi (`pixi.toml` + `pixi.lock`, linux-64 only). Pick the environment for your GPU type, install it once, then run tasks in it: `pixi install -e rtx5090`, then `pixi run -e rtx5090 <task>` (pixi has no custom install flags, so the GPU type is the environment name).
+
+| Environment | GPU type | `PYTORCH_JIT=0` | `RIEMANN_GRAD_CHECKPOINT=1` |
+|---|---|---|---|
+| `default` | sm_90 or older, 80 GB (A100 80 GB / H100) | no | no |
+| `rtx4090` | sm_90 or older, 24–48 GB (RTX 3090/4090, A5000, A6000, A100 40 GB, L40S) | no | yes |
+| `rtx5090` | Blackwell sm_100 / sm_120 (RTX 5090, RTX PRO 6000, B200) | yes | yes |
+
+The README has the full table of which GPUs can train the project. Fewer than 24 GB is not enough even with checkpointing. Only the RTX 5090 has been tested.
+
+- All environments share one solve group, so they have identical packages and differ only in the `[feature.<gpu>.activation.env]` variables. Add a GPU type as a feature plus an `[environments]` entry.
+- No DGL release has Blackwell kernels (conda DGL stops at 2.4 / torch 2.4 / CUDA 12.4), so a separate torch build per GPU would gain nothing.
+- The platform entry `linux-64-cu118` declares `cuda = "11.8"`, so `pixi install` checks that the driver supports CUDA 11.8 (driver >= 520). Without it the solver picked CUDA 13 builds of `libcurand`/`libcufile`, which need a CUDA 13 driver.
 - The torch stack comes from **conda**, not pip:
   - Python 3.8, from conda-forge.
   - `pytorch` 2.0.1 (cuda11.8 build), `torchvision` 0.15.2 and `pytorch-cuda` 11.8, from the `pytorch` and `nvidia` channels.
@@ -20,8 +32,8 @@ The training environment is managed by pixi (`pixi.toml` + `pixi.lock`, linux-64
   - `data.dgl.ai` is unreachable from this network (TLS EOF).
 - `mkl<2024.1` is pinned because torch < 2.3 breaks with newer MKL. `DGLBACKEND=pytorch` is set through `[activation.env]`.
 - The paper tested CUDA 11.7. cu118 is used here for native RTX 4090 (sm_89) support.
-- RTX 5090 (sm_120, the current training machine): torch 2.0.1+cu118 has no sm_120 kernels and runs through driver PTX JIT (numerics checked against CPU). TorchScript's fuser compiles with NVRTC 11.8, which rejects sm_120, so `[activation.env]` sets `PYTORCH_JIT=0` (scripted code runs eagerly).
-- GPU memory scales with the radius-graph edge count (~0.4–0.54 M edges at seg `radius_threshold` 0.1, needing > 32 GB). Every config sets `"grad_checkpoint": true` (seg and mani): `EquivariantNet` then recomputes each TFN convolution in backward (worst sample ~22 GiB, ~20% slower). It keeps the PARTIAL fuse level, so checkpoints are identical to non-checkpointed models; do not use `low_memory` instead (it switches to fuse level NONE, which changes the parameters). Inference does not need it.
+- RTX 5090 (sm_120, the current training machine): torch 2.0.1+cu118 has no sm_120 kernels and runs through driver PTX JIT (numerics checked against CPU). TorchScript's fuser compiles with NVRTC 11.8, which rejects sm_120 (`nvrtc: error: invalid value for --gpu-architecture`), so the `rtx5090` environment sets `PYTORCH_JIT=0` (scripted code runs eagerly). The `default` environment fails on it with that error.
+- GPU memory scales with the radius-graph edge count (~0.4–0.54 M edges at seg `radius_threshold` 0.1, needing > 32 GB). `train_seg.py` / `train_mani.py` take `grad_checkpoint` from the config's `seg` / `mani` section if present, else from `RIEMANN_GRAD_CHECKPOINT=1` (the configs leave it unset). `EquivariantNet` then recomputes each TFN convolution in backward (worst sample ~22 GiB, ~20% slower). It keeps the PARTIAL fuse level, so checkpoints are identical to non-checkpointed models; do not use `low_memory` instead (it switches to fuse level NONE, which changes the parameters). Inference does not need it.
 - Intentionally left out of pixi: `apex` (the PyPI package with that name is unrelated to NVIDIA apex), plus `wandb`, `pynvml`, `opencv-python` and `dglgo`. Only the unused vendored `networks/se3_transformer/runtime/` scripts import them.
 - `requirements.txt` and the README conda/pip steps are kept for non-pixi machines. For example, inference runs separately on a DGX Spark.
 - A CUDA GPU is required. Configs hard-code `"device"` (currently `"cuda:0"`; upstream used `"cuda:1"`), so check it on multi-GPU machines.
@@ -34,10 +46,11 @@ There is no test suite, linter or build step.
 Run every script from the repo root. Scripts do `sys.path.append(".")`, and all paths are relative to the root.
 
 ```bash
-pixi run check                    # print torch/dgl versions and visible GPUs
-pixi run train-seg mug pick       # args: exp task (default: mug pick)
-pixi run train-mani mug pick
-pixi run train mug pick           # both steps in order
+pixi install -e rtx5090                   # once, with your GPU type (see Environment)
+pixi run -e rtx5090 check                 # torch/dgl versions, visible GPUs, the GPU-type variables
+pixi run -e rtx5090 train-seg mug pick    # args: exp task (default: mug pick)
+pixi run -e rtx5090 train-mani mug pick
+pixi run -e rtx5090 train mug pick        # both steps in order
 ```
 
 Equivalent raw commands:

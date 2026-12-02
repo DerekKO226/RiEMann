@@ -27,7 +27,7 @@ def main(args):
     train_loader = DataLoader(train_dataset, batch_size=cfg.train_batch_size, shuffle=True)
     test_loader = DataLoader(test_dataset, batch_size=cfg.test_batch_size, shuffle=True)
 
-    policy = globals()[cfg.model](voxel_size=cfg.voxel_size, radius_threshold=cfg.radius_threshold, grad_checkpoint=cfg.get("grad_checkpoint", False)).float().to(cfg.device)
+    policy = globals()[cfg.model](voxel_size=cfg.voxel_size, radius_threshold=cfg.radius_threshold, grad_checkpoint=cfg.get("grad_checkpoint", os.environ.get("RIEMANN_GRAD_CHECKPOINT") == "1")).float().to(cfg.device)
     optm = torch.optim.Adam(policy.parameters(), lr=cfg.lr)
     scheduler = StepLR(optm, step_size=int(cfg.epoch/5), gamma=0.5)
     loss_fn = torch.nn.MSELoss()
