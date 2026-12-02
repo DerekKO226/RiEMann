@@ -85,6 +85,26 @@ After these training, you will get a `seg_net.pth` and a `mani_net.pth` under `e
 
 Different hyperparameters in the config file leads to different performance, training speed, and memory cost. Have a try!
 
+## Pretrained Weights
+
+Trained checkpoints for mug pick / place and plane pick / place are on Hugging Face: [kodaiyen/RiEMann](https://huggingface.co/kodaiyen/RiEMann). The files use the same layout as this repository, so they can be downloaded straight into the repo root:
+
+```bash
+pip install -U huggingface_hub    # or, without changing the env: pixi exec --spec huggingface_hub hf ...
+hf download kodaiyen/RiEMann --include "experiments/*" --local-dir .
+```
+
+This places `segnet.pth` and `maninet.pth` under `experiments/{mug,plane}/{pick,place}/`, which is where `infer.py` and `eval_place.py` look for them. The matching configs are already in `config/`. To fetch only one task, narrow the pattern, for example `--include "experiments/mug/place/*"`.
+
+| Task | Training data |
+|---|---|
+| `mug/pick` | Real, 10 demos (`data/mug/pick`) |
+| `mug/place` | Isaac Sim, 10 demos (`data/mug/place`) |
+| `plane/pick` | Real, 10 demos (`data/plane/pick`) |
+| `plane/place` | Isaac Sim, 10 demos (`data/plane/place`) |
+
+See the [model card](https://huggingface.co/kodaiyen/RiEMann) for the place-task evaluation results and known limitations.
+
 ## Evaluation
 
 Run `python scripts/testing/infer.py`. You can select the testing demonstrations in the input arguments. After this you will get a `pred_pose.npz` that records the predicted target pose.
