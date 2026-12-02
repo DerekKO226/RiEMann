@@ -5,7 +5,9 @@ description = "RiEMann: SE(3)-equivariant manipulation (training environment)"
 # wheels that PyTorch (2.0.1+cu118) and PyG publish, and because data.dgl.ai is
 # unreachable from this network.
 channels = ["pytorch", "nvidia", "pyg", "dglteam/label/cu118", "conda-forge"]
-platforms = ["linux-64"]
+# `cuda` is checked at `pixi install`: the NVIDIA driver must support CUDA 11.8 (driver >= 520).
+# Without it the solver picked CUDA 13 builds of libcurand/libcufile, which need a CUDA 13 driver.
+platforms = [{ name = "linux-64-cu118", subdir = "linux-64", cuda = "11.8" }]
 
 [dependencies]
 python = "3.8.*"
@@ -32,7 +34,7 @@ potpourri3d = "==1.0.0"
 transforms3d = "==0.4.1"
 
 [tasks]
-check = "python -c \"import torch, dgl, torch_scatter, torch_cluster, e3nn, open3d; print(torch.__version__, dgl.__version__, torch.cuda.is_available(), [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())])\""
+check = "python -c \"import os, torch, dgl, torch_scatter, torch_cluster, e3nn, open3d; print(torch.__version__, dgl.__version__, torch.cuda.is_available(), [torch.cuda.get_device_name(i) for i in range(torch.cuda.device_count())]); print('env', os.environ.get('PIXI_ENVIRONMENT_NAME'), 'PYTORCH_JIT', os.environ.get('PYTORCH_JIT'), 'RIEMANN_GRAD_CHECKPOINT', os.environ.get('RIEMANN_GRAD_CHECKPOINT'))\""
 
 [tasks.train-seg]
 description = "Step 1: train SE3SegNet -> experiments/{exp}/{task}/segnet.pth"
@@ -51,6 +53,27 @@ cmd = "python scripts/training/train_seg.py --exp_name {{ exp }} --pick_or_place
 
 [activation.env]
 DGLBACKEND = "pytorch"
-# RTX 5090 (sm_120): torch 2.0.1+cu118 has no sm_120 kernels and runs through driver PTX JIT,
-# but TorchScript's fuser compiles with NVRTC 11.8, which rejects sm_120. Run scripted code eagerly.
+
+# ---------------------------------------------------------------------------------------------
+# GPU types. Every environment has the same packages (one solve group: no DGL release has
+# Blackwell kernels, so a newer torch would gain nothing); they differ only in these settings:
+#   PYTORCH_JIT=0              GPU newer than sm_90: torch 2.0.1+cu118 runs it through driver PTX
+#                              JIT, but TorchScript's fuser compiles with NVRTC 11.8, which rejects
+#                              it. Scripted code then runs eagerly.
+#   RIEMANN_GRAD_CHECKPOINT=1  GPU too small for SegNet at radius_threshold 0.1 (OOM on 32 GB).
+#                              Recomputes each TFN convolution in backward (~20% slower, same
+#                              parameters). A "grad_checkpoint" key in a config overrides it.
+# Install and run with the same name:  pixi install -e rtx5090 && pixi run -e rtx5090 train mug pick
+# `default` has neither setting: sm_90 or older with 80 GB. See the README for which GPUs can train.
+# ---------------------------------------------------------------------------------------------
+[feature.rtx4090.activation.env]  # sm_90 or older, 24-48 GB
+RIEMANN_GRAD_CHECKPOINT = "1"
+
+[feature.rtx5090.activation.env]  # Blackwell sm_100 / sm_120
 PYTORCH_JIT = "0"
+RIEMANN_GRAD_CHECKPOINT = "1"
+
+[environments]
+default = { solve-group = "default" }
+rtx4090 = { features = ["rtx4090"], solve-group = "default" }
+rtx5090 = { features = ["rtx5090"], solve-group = "default" }

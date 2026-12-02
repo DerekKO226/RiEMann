@@ -1,7 +1,6 @@
 {
     "seg": {
         "model": "SE3SegNet",
-        "grad_checkpoint": true,
         "device": "cuda:0",
         "data_aug": true,
         "aug_methods": [
@@ -20,7 +19,6 @@
     },
     "mani": {
         "model": "SE3ManiNet",
-        "grad_checkpoint": true,
         "device": "cuda:0",
         "demo_dir": "data/demos",
         "exp_name": "mug",
